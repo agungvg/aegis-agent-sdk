@@ -1,8 +1,8 @@
 # Aegis
 
-<p align="center"><img src="assets/logo.png" alt="Aegis logo" width="128"></p>
+<p align="center"><img src="assets/logo.svg" alt="Aegis logo" width="128"></p>
 
-![Aegis cover](assets/cover.png)
+![Aegis cover](assets/cover.svg)
 
 Policy guardrail SDK for agent payments.
 
@@ -58,7 +58,7 @@ Tests:
 python3 -m unittest -v test_aegis
 ```
 
-Brand assets: `assets/logo.svg`, `assets/logo.png` (512x512), `assets/cover.svg`, `assets/cover.png` (1600x900).
+Brand assets: `assets/logo.svg`, `assets/cover.svg`, plus PNG exports (logo 512x512, cover 1600x900) stored as `assets/logo.png.b64` / `assets/cover.png.b64` (base64; decode with `base64 -d`).
 
 ## Architecture
 
