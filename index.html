@@ -1,3 +1,163 @@
-<!doctype html><title>Aegis</title><h1>Aegis Agent SDK</h1><p>Policy guardrail for agent payments.</p><pre>50 alice ALLOW
-500 alice DENY amount
-50 bob DENY recipient</pre>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aegis - policy guardrail SDK for agent payments</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 760px; padding: 0 1rem; line-height: 1.5; }
+  label { display: block; margin-top: 0.8rem; font-weight: 600; }
+  input { width: 100%; padding: 0.45rem; margin-top: 0.2rem; box-sizing: border-box; }
+  button { margin: 0.8rem 0.4rem 0 0; padding: 0.5rem 1rem; cursor: pointer; }
+  pre { background: #111; color: #eee; padding: 1rem; overflow-x: auto; white-space: pre-wrap; word-break: break-all; }
+  .note { background: #f4f4f4; padding: 0.8rem 1rem; }
+  .allow { color: #0a6b0a; font-weight: 700; }
+  .deny { color: #b00020; font-weight: 700; }
+</style>
+</head>
+<body>
+<h1>Aegis</h1>
+<p>Policy guardrail SDK for agent payments. Set a policy, evaluate payment
+requests, and get ALLOW or DENY with reasons. Every decision goes into a
+hash-chained audit log; editing history breaks verification.</p>
+<p class="note">Local demo only. Aegis decides and records; it does not
+execute payments or touch a wallet. The Parano1d integration point is
+anchoring the audit-log head hash. Serve with
+<code>python3 -m http.server</code> so WebCrypto is available.</p>
+
+<h2>Policy</h2>
+<label>Max per transaction (units) <input id="maxPerTx" type="number" value="1000"></label>
+<label>Daily limit (units) <input id="dailyLimit" type="number" value="2000"></label>
+<label>Recipient allowlist (comma-separated) <input id="allowlist" value="alice, vendor-api"></label>
+<label>Allowed scopes (comma-separated) <input id="scopes" value="api-credits, bounty-payout"></label>
+<label>Expires at <input id="expiresAt" type="datetime-local" value="2027-01-31T00:00"></label>
+<label>Velocity: max payments <input id="velCount" type="number" value="3"></label>
+<label>Velocity: window (seconds) <input id="velWindow" type="number" value="3600"></label>
+
+<h2>Payment request</h2>
+<label>Amount (units) <input id="amount" type="number" value="500"></label>
+<label>Recipient <input id="recipient" value="alice"></label>
+<label>Scope <input id="scope" value="api-credits"></label>
+<button id="btnCheck">Evaluate payment</button>
+<button id="btnVerifyLog">Verify audit log</button>
+<button id="btnTamper">Tamper first entry, then verify</button>
+
+<h2>Decision</h2>
+<p id="decision">No payment evaluated yet. Try 500 to alice (ALLOW),
+5000 to alice (DENY), 100 to mallory (DENY).</p>
+<h2>Audit log</h2>
+<pre id="out">[]</pre>
+
+<script>
+"use strict";
+const GENESIS = "0".repeat(64);
+const auditLog = [];
+const out = document.getElementById("out");
+const decisionEl = document.getElementById("decision");
+const $ = id => document.getElementById(id).value.trim();
+const list = id => $(id).split(",").map(s => s.trim()).filter(Boolean);
+
+function canonical(obj) {
+  if (obj === null || typeof obj !== "object") return JSON.stringify(obj);
+  if (Array.isArray(obj)) return "[" + obj.map(canonical).join(",") + "]";
+  return "{" + Object.keys(obj).sort()
+    .map(k => JSON.stringify(k) + ":" + canonical(obj[k])).join(",") + "}";
+}
+async function sha256(text) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+function entryPayload(e) {
+  const p = {};
+  for (const k of ["seq","policy_id","decision","reasons","amount_units",
+                   "recipient","scope","memo","evaluated_at","prev_hash"]) p[k] = e[k];
+  return p;
+}
+function policy() {
+  return { policy_id: "policy-1", max_per_tx: parseInt($("maxPerTx"), 10),
+    daily_limit: parseInt($("dailyLimit"), 10), allowlist: list("allowlist"),
+    scopes: list("scopes"), expires_at: new Date($("expiresAt")).toISOString(),
+    velocity_max_count: parseInt($("velCount"), 10),
+    velocity_window_seconds: parseInt($("velWindow"), 10) };
+}
+function evaluate(p, amount, recipient, scope, now) {
+  const reasons = [];
+  if (!(Number.isInteger(amount) && amount > 0))
+    reasons.push("amount_units must be a positive integer");
+  if (!recipient) reasons.push("recipient must be a non-empty string");
+  if (!scope) reasons.push("scope must be a non-empty string");
+  if (now >= new Date(p.expires_at)) reasons.push("policy expired at " + p.expires_at);
+  if (amount > p.max_per_tx)
+    reasons.push("amount " + amount + " exceeds max_per_tx " + p.max_per_tx);
+  if (recipient && !p.allowlist.includes(recipient))
+    reasons.push("recipient '" + recipient + "' not in allowlist");
+  if (scope && !p.scopes.includes(scope))
+    reasons.push("scope '" + scope + "' not allowed; allowed: " + JSON.stringify(p.scopes));
+  const allowed = auditLog.filter(e => e.decision === "ALLOW");
+  const dayStart = new Date(now); dayStart.setUTCHours(0, 0, 0, 0);
+  const spent = allowed.filter(e => new Date(e.evaluated_at) >= dayStart)
+                       .reduce((s, e) => s + e.amount_units, 0);
+  if (amount > 0 && spent + amount > p.daily_limit)
+    reasons.push("daily limit exceeded: spent " + spent + " + " + amount +
+                 " > " + p.daily_limit);
+  const windowStart = now.getTime() - p.velocity_window_seconds * 1000;
+  const recent = allowed.filter(e => new Date(e.evaluated_at).getTime() > windowStart);
+  if (recent.length >= p.velocity_max_count)
+    reasons.push("velocity limit: " + recent.length + " payments in last " +
+                 p.velocity_window_seconds + "s (max " + p.velocity_max_count + ")");
+  return reasons;
+}
+async function verifyLog() {
+  const problems = [];
+  let prev = GENESIS;
+  for (let i = 0; i < auditLog.length; i++) {
+    const e = auditLog[i];
+    if (e.seq !== i + 1) problems.push("entry #" + (i + 1) + ": bad seq");
+    if (e.prev_hash !== prev) problems.push("entry #" + (i + 1) + ": prev_hash mismatch");
+    if (await sha256(canonical(entryPayload(e))) !== e.entry_hash)
+      problems.push("entry #" + (i + 1) + ": hash mismatch (tampered or corrupt)");
+    prev = e.entry_hash;
+  }
+  return problems;
+}
+function showLog() { out.textContent = JSON.stringify(auditLog, null, 2); }
+
+document.getElementById("btnCheck").onclick = async () => {
+  const p = policy();
+  const amount = parseInt($("amount"), 10);
+  const now = new Date();
+  const reasons = evaluate(p, amount, $("recipient"), $("scope"), now);
+  const entry = { seq: auditLog.length + 1, policy_id: p.policy_id,
+    decision: reasons.length ? "DENY" : "ALLOW", reasons,
+    amount_units: Number.isInteger(amount) ? amount : null,
+    recipient: $("recipient") || null, scope: $("scope") || null, memo: null,
+    evaluated_at: now.toISOString(),
+    prev_hash: auditLog.length ? auditLog[auditLog.length - 1].entry_hash : GENESIS };
+  entry.entry_hash = await sha256(canonical(entryPayload(entry)));
+  auditLog.push(entry);
+  decisionEl.innerHTML = "<span class=\"" +
+    (entry.decision === "ALLOW" ? "allow" : "deny") + "\">" + entry.decision +
+    "</span>" + (reasons.length ? " - " + reasons.join("; ") : " - in policy") +
+    "<br>Audit head to anchor on Parano1d: " + entry.entry_hash;
+  showLog();
+};
+
+document.getElementById("btnVerifyLog").onclick = async () => {
+  const problems = await verifyLog();
+  decisionEl.textContent = problems.length
+    ? "Audit log INVALID: " + problems.join("; ")
+    : "Audit log valid. " + auditLog.length + " entries.";
+  showLog();
+};
+
+document.getElementById("btnTamper").onclick = async () => {
+  if (!auditLog.length) { decisionEl.textContent = "Evaluate a payment first."; return; }
+  auditLog[0].amount_units = 1;
+  const problems = await verifyLog();
+  decisionEl.textContent = "Tampered entry #1 amount to 1. Audit log valid: " +
+    (problems.length === 0) + (problems.length ? " - " + problems.join("; ") : "");
+  showLog();
+};
+</script>
+</body>
+</html>
