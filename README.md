@@ -39,7 +39,9 @@ python3 aegis.py --state aegis-state.json list
 `check` exit code is 0 on ALLOW and 1 on DENY, so a calling agent or
 script can gate on it directly. Invalid input exits 2.
 
-Browser demo (self-contained `index.html`, no CDN):
+Browser demo (self-contained `index.html`, no CDN, mobile-first):
+guided 7-case demo, policy and scenario presets, amount slider, daily/velocity budget meters, audit timeline, tamper + restore, and state export/import. Upgraded 1 January 2027.
+
 
 ```
 python3 -m http.server 8000
@@ -110,3 +112,7 @@ Work before 1 January 2027: the initial stub and this local build
 2026, before 1 January. This is disclosed here so organizers can judge
 eligibility under their rules. No Parano1d wallet, funding, or form
 submission was touched during this build.
+
+The premium interactive web demo upgrade was built on 1 January 2027,
+during the build period. It changes presentation and demo UX only;
+the core logic and honest not-on-chain status are unchanged.

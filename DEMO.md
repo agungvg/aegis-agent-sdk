@@ -17,8 +17,8 @@ in the demo.
 
 2. Tests (20s): `python3 -m unittest test_aegis` - 22 tests, OK.
 
-3. Browser (60s): `python3 -m http.server 8000`, open
-   `http://localhost:8000/index.html`. Evaluate 500 to alice (ALLOW),
+3. Browser (60s): open the live demo (or `python3 -m http.server 8000`).
+   Click **Run guided demo** first, then show one manual case. Evaluate 500 to alice (ALLOW),
    5000 to alice (DENY), 100 to mallory (DENY). Verify audit log
    (valid), Tamper first entry then verify (invalid).
 
