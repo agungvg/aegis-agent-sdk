@@ -21,6 +21,8 @@ from datetime import datetime, timedelta, timezone
 
 GENESIS = "0" * 64
 STATE_VERSION = 1
+MAX_TEXT = 500
+MAX_UNITS = 10 ** 15
 
 
 def _parse_time(value):
@@ -28,7 +30,10 @@ def _parse_time(value):
     if isinstance(value, datetime):
         dt = value
     elif isinstance(value, str) and value.strip():
-        dt = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        try:
+            dt = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        except ValueError:
+            raise ValueError(f"invalid timestamp {value!r}") from None
     else:
         raise ValueError(f"invalid timestamp {value!r}")
     if dt.tzinfo is None:
@@ -49,15 +54,28 @@ def sha256_hex(text):
 
 
 def _require_amount(name, value):
-    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
-        raise ValueError(f"{name} must be a positive integer (smallest units)")
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 < value <= MAX_UNITS:
+        raise ValueError(f"{name} must be a positive integer (smallest units, max {MAX_UNITS})")
     return value
 
 
-def _require_text(name, value):
+def _require_text(name, value, max_len=MAX_TEXT):
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{name} must be a non-empty string")
-    return value.strip()
+    value = value.strip()
+    if len(value) > max_len:
+        raise ValueError(f"{name} exceeds {max_len} characters")
+    return value
+
+
+def _require_list(name, value):
+    # A bare string must never be treated as a list of one-char entries:
+    # allowlist="alice" would otherwise allow recipients "a", "l", ...
+    if isinstance(value, str) or not isinstance(value, (list, tuple)):
+        raise ValueError(f"{name} must be a list of strings")
+    if len(value) > 1000:
+        raise ValueError(f"{name} must contain at most 1000 entries")
+    return list(dict.fromkeys(_require_text(f"{name} entry", v) for v in value))
 
 
 def make_policy(max_per_tx, daily_limit, allowlist, scopes, expires_at,
@@ -67,8 +85,8 @@ def make_policy(max_per_tx, daily_limit, allowlist, scopes, expires_at,
         "policy_id": _require_text("policy_id", policy_id),
         "max_per_tx": _require_amount("max_per_tx", max_per_tx),
         "daily_limit": _require_amount("daily_limit", daily_limit),
-        "allowlist": [_require_text("allowlist entry", r) for r in allowlist],
-        "scopes": [_require_text("scope entry", s) for s in scopes],
+        "allowlist": _require_list("allowlist", allowlist),
+        "scopes": _require_list("scopes", scopes),
         "expires_at": _parse_time(expires_at).isoformat(timespec="seconds"),
         "velocity_max_count": _require_amount("velocity_max_count", velocity_max_count),
         "velocity_window_seconds": _require_amount(
@@ -83,6 +101,23 @@ def make_policy(max_per_tx, daily_limit, allowlist, scopes, expires_at,
     return policy
 
 
+def validate_policy(policy):
+    """Re-validate a policy dict from any source. Returns a clean copy.
+
+    A hand-built policy with allowlist as a bare string would turn the
+    membership test into a substring test ("ali" in "alice"), so every
+    evaluation goes through this first.
+    """
+    if not isinstance(policy, dict):
+        raise ValueError("policy must be an object")
+    return make_policy(
+        policy.get("max_per_tx"), policy.get("daily_limit"),
+        policy.get("allowlist"), policy.get("scopes"),
+        policy.get("expires_at"), policy.get("velocity_max_count"),
+        policy.get("velocity_window_seconds"),
+        policy_id=policy.get("policy_id", "policy-1"))
+
+
 def _allowed_history(audit_log):
     return [e for e in audit_log if e.get("decision") == "ALLOW"]
 
@@ -92,22 +127,43 @@ def evaluate(policy, request, audit_log=(), now=None):
 
     request: {"amount_units", "recipient", "scope", optional "memo"}.
     Daily and velocity limits count earlier ALLOW entries in audit_log.
+    Fails closed: a malformed policy, request, or audit history is a DENY,
+    never an ALLOW and never an exception leaking to the caller.
     """
     now_dt = _now(now)
+    reasons = []
+    try:
+        policy = validate_policy(policy)
+    except ValueError as e:
+        return {"decision": "DENY", "reasons": [f"invalid policy: {e}"],
+                "policy_id": policy.get("policy_id") if isinstance(policy, dict) else None,
+                "amount_units": None, "recipient": None, "scope": None,
+                "memo": None,
+                "evaluated_at": now_dt.isoformat(timespec="seconds")}
+    if not isinstance(request, dict):
+        request = {}
+        reasons.append("request must be an object")
     amount = request.get("amount_units")
     recipient = request.get("recipient")
     scope = request.get("scope")
-    reasons = []
+    memo = request.get("memo")
 
-    if isinstance(amount, bool) or not isinstance(amount, int) or amount <= 0:
+    if isinstance(amount, bool) or not isinstance(amount, int) or not 0 < amount <= MAX_UNITS:
         reasons.append("amount_units must be a positive integer")
         amount = None
-    if not isinstance(recipient, str) or not recipient.strip():
+    if not isinstance(recipient, str) or not recipient.strip() or len(recipient.strip()) > MAX_TEXT:
         reasons.append("recipient must be a non-empty string")
         recipient = None
-    if not isinstance(scope, str) or not scope.strip():
+    else:
+        recipient = recipient.strip()
+    if not isinstance(scope, str) or not scope.strip() or len(scope.strip()) > MAX_TEXT:
         reasons.append("scope must be a non-empty string")
         scope = None
+    else:
+        scope = scope.strip()
+    if memo is not None and (not isinstance(memo, str) or len(memo) > MAX_TEXT):
+        reasons.append(f"memo must be a string of at most {MAX_TEXT} characters")
+        memo = None
 
     if now_dt >= _parse_time(policy["expires_at"]):
         reasons.append(f"policy expired at {policy['expires_at']}")
@@ -120,18 +176,40 @@ def evaluate(policy, request, audit_log=(), now=None):
         reasons.append(f"scope {scope!r} not allowed; allowed: {policy['scopes']}")
 
     if amount is not None:
-        allowed = _allowed_history(audit_log)
+        if not isinstance(audit_log, (list, tuple)):
+            reasons.append("audit history is malformed")
+            audit_log = ()
+        allowed, history_ok = [], True
+        for e in audit_log:
+            if not isinstance(e, dict):
+                history_ok = False
+                continue
+            if e.get("decision") != "ALLOW":
+                continue
+            amt = e.get("amount_units")
+            if isinstance(amt, bool) or not isinstance(amt, int) or amt <= 0:
+                history_ok = False
+                continue
+            try:
+                when = _parse_time(e.get("evaluated_at"))
+            except ValueError:
+                history_ok = False
+                continue
+            allowed.append((when, amt))
+        if not history_ok:
+            # Corrupt history must not reset the budgets: deny.
+            reasons.append("audit history contains malformed ALLOW entries")
         day_start = now_dt.replace(hour=0, minute=0, second=0, microsecond=0)
-        spent_today = sum(
-            e["amount_units"] for e in allowed
-            if day_start <= _parse_time(e["evaluated_at"]) <= now_dt)
+        day_end = day_start + timedelta(days=1)
+        # Future-dated entries inside today still count: a skewed or forged
+        # clock must not evade the daily cap.
+        spent_today = sum(amt for when, amt in allowed if day_start <= when < day_end)
         if spent_today + amount > policy["daily_limit"]:
             reasons.append(
                 f"daily limit exceeded: spent {spent_today} + {amount} "
                 f"> {policy['daily_limit']}")
         window_start = now_dt - timedelta(seconds=policy["velocity_window_seconds"])
-        recent = [e for e in allowed
-                  if window_start < _parse_time(e["evaluated_at"]) <= now_dt]
+        recent = [1 for when, _ in allowed if when > window_start]
         if len(recent) >= policy["velocity_max_count"]:
             reasons.append(
                 f"velocity limit: {len(recent)} payments in last "
@@ -145,7 +223,7 @@ def evaluate(policy, request, audit_log=(), now=None):
         "amount_units": amount,
         "recipient": recipient,
         "scope": scope,
-        "memo": request.get("memo"),
+        "memo": memo,
         "evaluated_at": now_dt.isoformat(timespec="seconds"),
     }
 
@@ -164,8 +242,11 @@ class Guard:
     """Stateful guard: one policy plus its hash-chained audit log."""
 
     def __init__(self, policy, audit_log=None):
-        self.policy = policy
+        self.policy = validate_policy(policy)
         self.audit_log = list(audit_log or [])
+        ok, problems = verify_audit_log(self.audit_log)
+        if not ok:
+            raise ValueError("audit log failed verification: " + "; ".join(problems))
 
     def check(self, request, now=None):
         """Evaluate, append the decision to the audit log, return the entry."""
@@ -190,26 +271,44 @@ class Guard:
 
     @classmethod
     def from_state(cls, state):
-        return cls(state["policy"], state.get("audit_log", []))
+        if not isinstance(state, dict):
+            raise ValueError("state must be a JSON object")
+        if state.get("version", STATE_VERSION) != STATE_VERSION:
+            raise ValueError(f"unsupported state version {state.get('version')!r}")
+        if not isinstance(state.get("audit_log", []), list):
+            raise ValueError("state audit_log must be a list")
+        return cls(state.get("policy"), state.get("audit_log", []))
 
     def save(self, path):
         tmp = path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(self.to_state(), f, indent=2, sort_keys=True)
             f.write("\n")
+            f.flush()
+            os.fsync(f.fileno())
         os.replace(tmp, path)
 
     @classmethod
     def load(cls, path):
-        with open(path, "r", encoding="utf-8") as f:
-            return cls.from_state(json.load(f))
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                state = json.load(f)
+        except json.JSONDecodeError as e:
+            raise ValueError(f"state file {path} is not valid JSON: {e}") from None
+        return cls.from_state(state)
 
 
 def verify_audit_log(audit_log):
     """Verify every entry hash and prev-hash link. Returns (ok, problems)."""
     problems = []
+    if not isinstance(audit_log, (list, tuple)):
+        return False, ["audit log must be a list"]
     prev = GENESIS
     for i, entry in enumerate(audit_log):
+        if not isinstance(entry, dict):
+            problems.append(f"entry #{i + 1}: not an object")
+            prev = None
+            continue
         seq = i + 1
         if entry.get("seq") != seq:
             problems.append(f"entry #{seq}: seq field is {entry.get('seq')!r}")
@@ -307,6 +406,22 @@ def main(argv=None):
             return 0
         if not os.path.exists(args.state):
             raise ValueError(f"no state at {args.state}; run init-policy first")
+        if args.cmd == "verify-log":
+            # Verify raw state so a tampered log reports INVALID (exit 1)
+            # instead of failing to load; Guard.load refuses tampered logs.
+            try:
+                with open(args.state, "r", encoding="utf-8") as f:
+                    raw = json.load(f)
+            except json.JSONDecodeError as e:
+                raise ValueError(f"state file {args.state} is not valid JSON: {e}") from None
+            log = raw.get("audit_log") if isinstance(raw, dict) else None
+            ok, problems = verify_audit_log(log)
+            head = (log[-1].get("entry_hash") if isinstance(log, list) and log
+                    and isinstance(log[-1], dict) else GENESIS)
+            print(json.dumps({"audit_log_valid": ok, "problems": problems,
+                              "entries": len(log) if isinstance(log, list) else 0,
+                              "audit_head_to_anchor": head}, indent=2))
+            return 0 if ok else 1
         guard = Guard.load(args.state)
         if args.cmd == "check":
             entry = guard.check({"amount_units": args.amount_units,
@@ -315,16 +430,10 @@ def main(argv=None):
             guard.save(args.state)
             print(json.dumps(entry, indent=2))
             return 0 if entry["decision"] == "ALLOW" else 1
-        if args.cmd == "verify-log":
-            ok, problems = guard.verify_log()
-            print(json.dumps({"audit_log_valid": ok, "problems": problems,
-                              "entries": len(guard.audit_log),
-                              "audit_head_to_anchor": guard.head_hash()}, indent=2))
-            return 0 if ok else 1
         if args.cmd == "list":
             print(json.dumps(guard.to_state(), indent=2, sort_keys=True))
             return 0
-    except ValueError as e:
+    except (ValueError, OSError, KeyError, TypeError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
 

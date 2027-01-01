@@ -205,5 +205,70 @@ class TestStateAndCli(unittest.TestCase):
         self.assertEqual(len(result["audit_head_to_anchor"]), 64)
 
 
+class TestSecurityRegressions(unittest.TestCase):
+    """Audit 2027-01-01: substring allowlist, fail-closed, tampered load."""
+
+    def test_string_allowlist_rejected_not_split_into_chars(self):
+        with self.assertRaises(ValueError):
+            aegis.make_policy(1000, 2000, "alice", ["api-credits"],
+                              "2027-01-31T00:00:00+00:00", 3, 3600)
+
+    def test_handbuilt_string_allowlist_cannot_substring_bypass(self):
+        policy = dict(make_guard().policy, allowlist="alice")
+        result = aegis.evaluate(
+            policy, {"amount_units": 10, "recipient": "ali", "scope": "api-credits"},
+            now=NOW)
+        self.assertEqual(result["decision"], "DENY")
+
+    def test_malformed_policy_and_request_fail_closed(self):
+        for policy, request in ((None, {}), ({}, None), (make_guard().policy, "x"),
+                                (make_guard().policy, {"amount_units": 10 ** 16,
+                                                 "recipient": "alice",
+                                                 "scope": "api-credits"})):
+            result = aegis.evaluate(policy, request, now=NOW)
+            self.assertEqual(result["decision"], "DENY")
+
+    def test_recipient_and_scope_whitespace_normalized(self):
+        result = aegis.evaluate(
+            make_guard().policy, {"amount_units": 10, "recipient": " alice ",
+                            "scope": " api-credits "}, now=NOW)
+        self.assertEqual(result["decision"], "ALLOW")
+        self.assertEqual(result["recipient"], "alice")
+
+    def test_malformed_history_denies_instead_of_resetting_budget(self):
+        history = [{"decision": "ALLOW", "amount_units": "lots",
+                    "evaluated_at": NOW}]
+        result = aegis.evaluate(
+            make_guard().policy, {"amount_units": 10, "recipient": "alice",
+                            "scope": "api-credits"}, history, now=NOW)
+        self.assertEqual(result["decision"], "DENY")
+
+    def test_future_dated_allow_still_counts_toward_daily(self):
+        guard = make_guard(daily_limit=2000)
+        guard.check({"amount_units": 1000, "recipient": "alice",
+                     "scope": "api-credits"}, now="2026-12-22T23:00:00+00:00")
+        guard.check({"amount_units": 1000, "recipient": "alice",
+                     "scope": "api-credits"}, now="2026-12-22T23:30:00+00:00")
+        result = aegis.evaluate(
+            guard.policy, {"amount_units": 10, "recipient": "alice",
+                            "scope": "api-credits"}, guard.audit_log, now=NOW)
+        self.assertEqual(result["decision"], "DENY")
+
+    def test_guard_refuses_tampered_log_on_load(self):
+        guard = aegis.Guard(make_guard().policy)
+        guard.check({"amount_units": 500, "recipient": "alice",
+                     "scope": "api-credits"}, now=NOW)
+        state = guard.to_state()
+        state["audit_log"][0]["amount_units"] = 1
+        with self.assertRaises(ValueError):
+            aegis.Guard.from_state(state)
+
+    def test_verify_log_never_crashes_on_malformed(self):
+        for bad in (None, "x", ["x"], [{}], [{"seq": "<script>"}]):
+            ok, problems = aegis.verify_audit_log(bad)
+            self.assertFalse(ok)
+            self.assertTrue(problems)
+
+
 if __name__ == "__main__":
     unittest.main()

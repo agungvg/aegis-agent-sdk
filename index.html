@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="Aegis — policy guardrail SDK for agent payments. Interactive local demo: ALLOW/DENY with reasons, hash-chained audit log.">
 <meta name="theme-color" content="#090d18">
@@ -166,7 +168,7 @@ input[type=range]{padding:0;min-height:44px;accent-color:var(--accent)}
 <section class="block" id="features">
   <p class="eyebrow">Features</p>
   <h2 class="sec">A gate in front of every payment</h2>
-  <p class="sec-sub">Same policy logic as the Python SDK in the repo (aegis.py), ported to JavaScript. 22 unit tests cover the SDK. In the CLI, check exits 0 on ALLOW and 1 on DENY.</p>
+  <p class="sec-sub">Same policy logic as the Python SDK in the repo (aegis.py), ported to JavaScript. 30 unit tests cover the SDK, including security regressions. In the CLI, check exits 0 on ALLOW and 1 on DENY.</p>
   <div class="features"><article class="feature"><div class="ic"><svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg></div><h3>All reasons, every time</h3><p>One evaluation reports every rule broken — amount, recipient, scope, expiry, daily, velocity — so the agent knows exactly why.</p></article><article class="feature"><div class="ic"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg></div><h3>Denials are free</h3><p>Daily and velocity budgets count only ALLOW entries. A blocked attempt cannot drain the budget.</p></article><article class="feature"><div class="ic"><svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 1 0-6-6l-1.5 1.5"/><path d="M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 1 0 6 6L12.5 17.5"/></svg></div><h3>History cannot be edited</h3><p>Each entry hash covers the previous one. Flipping a DENY to ALLOW breaks verification at that entry.</p></article><article class="feature"><div class="ic"><svg viewBox="0 0 24 24"><path d="M4 14a8 8 0 1 1 16 0"/><path d="M12 14l4-4"/><path d="M2 20h20"/></svg></div><h3>Six checks, one call</h3><p>Per-transaction cap, daily limit, allowlist, scopes, expiry, and velocity window — evaluated together, every time.</p></article><article class="feature"><div class="ic"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></div><h3>No keys, no custody</h3><p>Aegis only decides and records. Your executor keeps the keys; Aegis is the policy layer in front of it.</p></article><article class="feature"><div class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg></div><h3>Script-friendly exit codes</h3><p>The CLI returns 0 for ALLOW and 1 for DENY, so an agent or shell script can gate on it directly.</p></article></div>
 </section>
 
@@ -183,8 +185,8 @@ input[type=range]{padding:0;min-height:44px;accent-color:var(--accent)}
         <p class="sub">Denied attempts never consume budget. Daily and velocity limits count only earlier ALLOW entries.</p>
         <label>Max per transaction (units)<input id="maxPerTx" type="number" min="1" inputmode="numeric" value="1000"></label>
         <label>Daily limit (units)<input id="dailyLimit" type="number" min="1" inputmode="numeric" value="2000"></label>
-        <label>Recipient allowlist <span>Comma-separated, exact match</span><input id="allowlist" value="alice, vendor-api" autocomplete="off"></label>
-        <label>Allowed scopes <span>Comma-separated</span><input id="scopes" value="api-credits, bounty-payout" autocomplete="off"></label>
+        <label>Recipient allowlist <span>Comma-separated, exact match</span><input id="allowlist" value="alice, vendor-api" autocomplete="off" maxlength="500"></label>
+        <label>Allowed scopes <span>Comma-separated</span><input id="scopes" value="api-credits, bounty-payout" autocomplete="off" maxlength="500"></label>
         <label>Policy expires at<input id="expiresAt" type="datetime-local" value="2027-01-31T00:00"></label>
         <label>Velocity: max payments<input id="velCount" type="number" min="1" inputmode="numeric" value="3"></label>
         <label>Velocity window (seconds)<input id="velWindow" type="number" min="1" inputmode="numeric" value="3600"></label>
@@ -207,9 +209,9 @@ input[type=range]{padding:0;min-height:44px;accent-color:var(--accent)}
         <p class="sub">Evaluate a request against the policy. Every applicable deny reason is reported, not just the first.</p>
         <label>Amount (units): <span id="amountLabel">500</span><input id="amountRange" type="range" min="50" max="5000" step="50" value="500"></label>
         <label>Amount exact<input id="amount" type="number" min="1" inputmode="numeric" value="500"></label>
-        <label>Recipient<input id="recipient" value="alice" autocomplete="off"></label>
-        <label>Scope<input id="scope" value="api-credits" autocomplete="off"></label>
-        <label>Memo (optional)<input id="memo" value="" placeholder="e.g. March API credits" autocomplete="off"></label>
+        <label>Recipient<input id="recipient" value="alice" autocomplete="off" maxlength="500"></label>
+        <label>Scope<input id="scope" value="api-credits" autocomplete="off" maxlength="500"></label>
+        <label>Memo (optional)<input id="memo" value="" placeholder="e.g. March API credits" autocomplete="off" maxlength="500"></label>
         <div class="row"><button class="primary" id="btnCheck">Evaluate payment</button></div>
         <div class="presets" aria-label="Scenario presets">
           <button data-scenario="allow">500 to alice (in policy)</button>
@@ -239,13 +241,13 @@ input[type=range]{padding:0;min-height:44px;accent-color:var(--accent)}
   <article class="card" data-panel="audit">
     <h2>Audit timeline</h2>
     <p class="sub">Live decisions from this session. Search filters instantly; click any hash to copy it.</p>
-    <div class="searchbar"><input id="recordSearch" type="search" placeholder="Search records by recipient, scope, decision or hash…" aria-label="Search records"><button type="button" id="btnClearSearch">Clear</button></div>
+    <div class="searchbar"><input id="recordSearch" type="search" placeholder="Search records by recipient, scope, decision or hash…" aria-label="Search records" maxlength="500"><button type="button" id="btnClearSearch">Clear</button></div>
     <div id="lists" class="list"><div class="item"><p>No decisions yet.</p></div></div>
     <div class="row">
       <button id="btnExport">Export JSON</button>
       <button id="btnImport">Import JSON</button>
     </div>
-    <label>Policy + audit log JSON<textarea id="stateJson" rows="5" placeholder="Exported state appears here. Paste state here to import, edit an amount, then verify."></textarea></label>
+    <label>Policy + audit log JSON<textarea id="stateJson" rows="5" maxlength="1000000" placeholder="Exported state appears here. Paste state here to import, edit an amount, then verify."></textarea></label>
     <details><summary>Raw audit log</summary><pre id="out">[]</pre></details>
   </article>
 
@@ -268,7 +270,7 @@ python3 -m unittest -v test_aegis</pre>
   <p class="eyebrow">FAQ</p>
   <h2 class="sec">Straight answers</h2>
   <p class="sec-sub">What this demo does, and what it does not do yet.</p>
-  <details><summary>Does Aegis execute payments?</summary><p>No. Aegis decides ALLOW or DENY and records the decision. It holds no keys and moves nothing; a separate executor would act on an ALLOW.</p></details><details><summary>What would anchoring on Parano1d add?</summary><p>Publishing the audit-head hash would timestamp the full decision history in one value, so a presented log could be checked against it later.</p></details><details><summary>Do denied attempts use up my limits?</summary><p>No. Daily and velocity budgets count only ALLOW entries, so blocked attempts cannot drain the budget.</p></details><details><summary>Can the audit log be edited quietly?</summary><p>No. Each entry hash covers the previous entry, so editing an amount or flipping a decision breaks verification — try the tamper button.</p></details>
+  <details><summary>Does Aegis execute payments?</summary><p>No. Aegis decides ALLOW or DENY and records the decision. It holds no keys and moves nothing; a separate executor would act on an ALLOW.</p></details><details><summary>What would anchoring on Parano1d add?</summary><p>Publishing the audit-head hash would timestamp the full decision history in one value, so a presented log could be checked against it later.</p></details><details><summary>Do denied attempts use up my limits?</summary><p>No. Daily and velocity budgets count only ALLOW entries, so blocked attempts cannot drain the budget.</p></details><details><summary>What if the policy or history is malformed?</summary><p>Aegis fails closed: a malformed policy, request, or audit history is a DENY, never an ALLOW. Imported state is strictly validated first, a tampered log is refused on load, and future-dated entries still count toward the daily cap.</p></details><details><summary>Can the audit log be edited quietly?</summary><p>No. Each entry hash covers the previous entry, so editing an amount or flipping a decision breaks verification — try the tamper button.</p></details>
 </section>
 
 <footer><div class="foot">
@@ -289,6 +291,7 @@ python3 -m unittest -v test_aegis</pre>
 
 <script>
 "use strict";
+addEventListener("unhandledrejection",e=>{try{banner("bad","Something failed",String(e.reason&&e.reason.message||e.reason||"unknown error"))}catch(_){}});
 const GENESIS="0".repeat(64);
 let auditLog=[],tamperBackup=null;
 const $=id=>document.getElementById(id);
@@ -296,15 +299,24 @@ const val=id=>$(id).value.trim();
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const list=id=>val(id).split(",").map(s=>s.trim()).filter(Boolean);
 function canonical(o){if(o===null||typeof o!=="object")return JSON.stringify(o);if(Array.isArray(o))return"["+o.map(canonical).join(",")+"]";return"{"+Object.keys(o).sort().map(k=>JSON.stringify(k)+":"+canonical(o[k])).join(",")+"}"}
-async function sha256(t){const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(t));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("")}
+async function sha256(t){if(!crypto||!crypto.subtle)throw new Error("Web Crypto unavailable: open this page over HTTPS or localhost.");const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(t));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("")}
 function toast(m){const t=$("toast");t.textContent=m;t.classList.add("show");clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove("show"),2600)}
 function banner(kind,title,body){const b=$("banner");b.className="banner show "+kind;b.innerHTML="<b>"+esc(title)+"</b>"+(body?"<br>"+esc(body):"");b.scrollIntoView({behavior:"smooth",block:"nearest"})}
 function entryPayload(e){const p={};for(const k of["seq","policy_id","decision","reasons","amount_units","recipient","scope","memo","evaluated_at","prev_hash"])p[k]=e[k];return p}
-function policy(){return{policy_id:"policy-1",max_per_tx:parseInt(val("maxPerTx"),10),daily_limit:parseInt(val("dailyLimit"),10),allowlist:list("allowlist"),scopes:list("scopes"),expires_at:new Date(val("expiresAt")).toISOString(),velocity_max_count:parseInt(val("velCount"),10),velocity_window_seconds:parseInt(val("velWindow"),10)}}
-function policyProblems(p){const r=[];if(!(p.max_per_tx>0))r.push("max_per_tx must be positive");if(!(p.daily_limit>0))r.push("daily_limit must be positive");if(p.daily_limit<p.max_per_tx)r.push("daily_limit must be >= max_per_tx");if(!p.allowlist.length)r.push("allowlist must not be empty");if(!p.scopes.length)r.push("scopes must not be empty");if(!(p.velocity_max_count>0)||!(p.velocity_window_seconds>0))r.push("velocity values must be positive");if(isNaN(new Date(p.expires_at)))r.push("expiry is invalid");return r}
+function policy(){const d=new Date(val("expiresAt"));return{policy_id:"policy-1",max_per_tx:Number(val("maxPerTx")),daily_limit:Number(val("dailyLimit")),allowlist:[...new Set(list("allowlist"))],scopes:[...new Set(list("scopes"))],expires_at:isNaN(d)?"":d.toISOString(),velocity_max_count:Number(val("velCount")),velocity_window_seconds:Number(val("velWindow"))}}
+const HASH_RE=/^[0-9a-f]{64}$/;
+function isObj(o){return o&&typeof o==="object"&&!Array.isArray(o)}
+function validImport(x){
+  const log=Array.isArray(x)?x:(isObj(x)?x.audit_log:null);
+  if(!Array.isArray(log))return "expected {policy, audit_log} or an audit_log array";
+  if(log.length>1000)return "too many entries (max 1000)";
+  for(const e of log){if(!isObj(e)||!Number.isSafeInteger(e.seq)||e.seq<=0||typeof e.policy_id!=="string"||!["ALLOW","DENY"].includes(e.decision)||!Array.isArray(e.reasons)||e.reasons.some(r=>typeof r!=="string"||r.length>500)||!(e.amount_units===null||(Number.isSafeInteger(e.amount_units)&&e.amount_units>0))||!(e.recipient===null||(typeof e.recipient==="string"&&e.recipient.length<=500))||!(e.scope===null||(typeof e.scope==="string"&&e.scope.length<=500))||!(e.memo===null||e.memo===undefined||(typeof e.memo==="string"&&e.memo.length<=500))||typeof e.evaluated_at!=="string"||isNaN(new Date(e.evaluated_at))||!HASH_RE.test(e.prev_hash||"")||!HASH_RE.test(e.entry_hash||""))return "an audit entry is malformed"}
+  if(isObj(x)&&x.policy!==undefined){const q=x.policy;if(!isObj(q)||!Number.isSafeInteger(q.max_per_tx)||q.max_per_tx<=0||!Number.isSafeInteger(q.daily_limit)||q.daily_limit<q.max_per_tx||!Array.isArray(q.allowlist)||!q.allowlist.length||q.allowlist.some(v=>typeof v!=="string"||!v||v.length>500)||!Array.isArray(q.scopes)||!q.scopes.length||q.scopes.some(v=>typeof v!=="string"||!v||v.length>500)||!Number.isSafeInteger(q.velocity_max_count)||q.velocity_max_count<=0||!Number.isSafeInteger(q.velocity_window_seconds)||q.velocity_window_seconds<=0||isNaN(new Date(q.expires_at)))return "policy is malformed"}
+  return null}
+function policyProblems(p){const r=[];const pos=v=>Number.isSafeInteger(v)&&v>0&&v<=1e15;if(!pos(p.max_per_tx))r.push("max_per_tx must be a positive whole number");if(!pos(p.daily_limit))r.push("daily_limit must be a positive whole number");if(p.daily_limit<p.max_per_tx)r.push("daily_limit must be >= max_per_tx");if(!p.allowlist.length||p.allowlist.length>1000||p.allowlist.some(v=>v.length>500))r.push("allowlist must have 1-1000 entries");if(!p.scopes.length||p.scopes.length>1000||p.scopes.some(v=>v.length>500))r.push("scopes must have 1-1000 entries");if(!pos(p.velocity_max_count)||!pos(p.velocity_window_seconds))r.push("velocity values must be positive whole numbers");if(!p.expires_at||isNaN(new Date(p.expires_at)))r.push("expiry is invalid");return r}
 function evaluate(p,amount,recipient,scope,now){
   const reasons=[];
-  if(!(Number.isInteger(amount)&&amount>0))reasons.push("amount_units must be a positive integer");
+  if(!(Number.isSafeInteger(amount)&&amount>0&&amount<=1e15))reasons.push("amount_units must be a positive whole number");
   if(!recipient)reasons.push("recipient must be a non-empty string");
   if(!scope)reasons.push("scope must be a non-empty string");
   if(now>=new Date(p.expires_at))reasons.push("policy expired at "+p.expires_at);
@@ -312,8 +324,10 @@ function evaluate(p,amount,recipient,scope,now){
   if(recipient&&!p.allowlist.includes(recipient))reasons.push("recipient '"+recipient+"' not in allowlist");
   if(scope&&!p.scopes.includes(scope))reasons.push("scope '"+scope+"' not allowed; allowed: "+JSON.stringify(p.scopes));
   const allowed=auditLog.filter(e=>e.decision==="ALLOW");
+  if(allowed.some(e=>!Number.isSafeInteger(e.amount_units)||e.amount_units<=0||isNaN(new Date(e.evaluated_at))))reasons.push("audit history contains malformed ALLOW entries");
   const dayStart=new Date(now);dayStart.setUTCHours(0,0,0,0);
-  const spent=allowed.filter(e=>new Date(e.evaluated_at)>=dayStart).reduce((s,e)=>s+e.amount_units,0);
+  const dayEnd=new Date(dayStart.getTime()+86400000);
+  const spent=allowed.filter(e=>{const t=new Date(e.evaluated_at);return t>=dayStart&&t<dayEnd}).reduce((s,e)=>s+(Number.isSafeInteger(e.amount_units)?e.amount_units:0),0);
   if(amount>0&&spent+amount>p.daily_limit)reasons.push("daily limit exceeded: spent "+spent+" + "+amount+" > "+p.daily_limit);
   const recent=allowed.filter(e=>new Date(e.evaluated_at).getTime()>now.getTime()-p.velocity_window_seconds*1000);
   if(recent.length>=p.velocity_max_count)reasons.push("velocity limit: "+recent.length+" payments in last "+p.velocity_window_seconds+"s (max "+p.velocity_max_count+")");
@@ -336,24 +350,25 @@ function render(){
   $("velMeter").style.width=Math.min(100,p.velocity_max_count?recent/p.velocity_max_count*100:0)+"%";
   $("velText").textContent=recent+" / "+(p.velocity_max_count||0)+" payments in window";
   $("headHash").textContent=headHash()||"— no entries yet —";
-  $("chain").innerHTML=auditLog.length?auditLog.map((e,i)=>(i?'<span class="arrow">→</span>':"")+`<span class="node">#${e.seq} ${esc(e.decision)}<br><span class="hash">${esc(String(e.entry_hash).slice(0,16))}…</span></span>`).join(""):'<span class="node">Genesis → (no entries)</span>';
-  $("lists").innerHTML=auditLog.length?auditLog.slice().reverse().map(e=>`<div class="item"><h3>#${e.seq} · ${esc(e.decision)} · ${e.amount_units==null?"—":Number(e.amount_units).toLocaleString()} units → ${esc(e.recipient||"—")} <span class="badge ${e.decision==="ALLOW"?"approved":"rejected"}">${esc(e.scope||"no scope")}</span></h3><p>${e.reasons&&e.reasons.length?esc(e.reasons.join("; ")):"In policy."}${e.memo?" · memo: "+esc(e.memo):""}</p><p class="hash">entry_hash ${esc(e.entry_hash)}</p></div>`).join(""):'<div class="item"><p>No decisions yet.</p></div>';
+  $("chain").innerHTML=auditLog.length?auditLog.map((e,i)=>(i?'<span class="arrow">→</span>':"")+`<span class="node">#${esc(e.seq)} ${esc(e.decision)}<br><span class="hash">${esc(String(e.entry_hash).slice(0,16))}…</span></span>`).join(""):'<span class="node">Genesis → (no entries)</span>';
+  $("lists").innerHTML=auditLog.length?auditLog.slice().reverse().map(e=>`<div class="item"><h3>#${esc(e.seq)} · ${esc(e.decision)} · ${e.amount_units==null?"—":Number(e.amount_units).toLocaleString()} units → ${esc(e.recipient||"—")} <span class="badge ${e.decision==="ALLOW"?"approved":"rejected"}">${esc(e.scope||"no scope")}</span></h3><p>${e.reasons&&e.reasons.length?esc(e.reasons.join("; ")):"In policy."}${e.memo?" · memo: "+esc(e.memo):""}</p><p class="hash">entry_hash ${esc(e.entry_hash)}</p></div>`).join(""):'<div class="item"><p>No decisions yet.</p></div>';
   $("out").textContent=JSON.stringify(auditLog,null,2);
   $("btnRestore").disabled=!tamperBackup;
 }
 async function check(amount,recipient,scope,memo){
+  if(memo&&memo.length>500){banner("bad","Memo too long","Memo is limited to 500 characters.");return null}
   const p=policy(),pp=policyProblems(p);
   if(pp.length){banner("bad","Policy is invalid",pp.join("; "));return null}
   const now=new Date();
   const reasons=evaluate(p,amount,recipient,scope,now);
-  const entry={seq:auditLog.length+1,policy_id:p.policy_id,decision:reasons.length?"DENY":"ALLOW",reasons,amount_units:Number.isInteger(amount)?amount:null,recipient:recipient||null,scope:scope||null,memo:memo||null,evaluated_at:now.toISOString(),prev_hash:headHash()||GENESIS};
+  const entry={seq:auditLog.length+1,policy_id:p.policy_id,decision:reasons.length?"DENY":"ALLOW",reasons,amount_units:Number.isSafeInteger(amount)?amount:null,recipient:recipient||null,scope:scope||null,memo:memo||null,evaluated_at:now.toISOString(),prev_hash:headHash()||GENESIS};
   entry.entry_hash=await sha256(canonical(entryPayload(entry)));
   auditLog.push(entry);render();
   $("decisionBox").innerHTML=`<div class="decision ${entry.decision.toLowerCase()}">${entry.decision}</div><p class="sub">${reasons.length?esc(reasons.join("; ")):"In policy — a payment executor could proceed. Aegis itself moves nothing."}</p>`;
   return entry;
 }
 $("btnCheck").onclick=async()=>{
-  const e=await check(parseInt(val("amount"),10),val("recipient"),val("scope"),val("memo"));
+  const e=await check(Number(val("amount")),val("recipient"),val("scope"),val("memo")||null);
   if(e)toast(e.decision+" — entry #"+e.seq+" recorded");
 };
 $("btnVerifyLog").onclick=async()=>{
@@ -375,16 +390,17 @@ $("btnCopyHead").onclick=async()=>{
   const h=headHash();if(!h)return toast("No entries yet");
   try{await navigator.clipboard.writeText(h);toast("Audit head copied")}catch(e){toast(h)}
 };
-$("btnExport").onclick=()=>{$("stateJson").value=JSON.stringify({policy:policy(),audit_log:auditLog},null,2);toast("State exported below")};
+$("btnExport").onclick=()=>{$("stateJson").value=JSON.stringify({version:1,policy:policy(),audit_log:auditLog},null,2);toast("State exported below")};
 $("btnImport").onclick=async()=>{
-  try{const parsed=JSON.parse($("stateJson").value);
+  try{if($("stateJson").value.length>1000000)throw new Error("state JSON exceeds 1,000,000 characters");
+    const parsed=JSON.parse($("stateJson").value);
+    const problem=validImport(parsed);if(problem)throw new Error(problem);
     const log=Array.isArray(parsed)?parsed:parsed.audit_log;
-    if(!Array.isArray(log))throw new Error("shape");
     if(parsed.policy){const q=parsed.policy;$("maxPerTx").value=q.max_per_tx;$("dailyLimit").value=q.daily_limit;$("allowlist").value=(q.allowlist||[]).join(", ");$("scopes").value=(q.scopes||[]).join(", ");$("velCount").value=q.velocity_max_count;$("velWindow").value=q.velocity_window_seconds;if(q.expires_at)$("expiresAt").value=q.expires_at.slice(0,16)}
     auditLog=log;tamperBackup=null;render();
     const p=await verifyLog();
     banner(p.length?"bad":"ok","State imported",p.length?"Log check: "+p.join("; "):"Audit log valid ✓ — "+auditLog.length+" entries.");
-  }catch(e){banner("bad","Import failed","Paste valid Aegis JSON ({policy, audit_log}).")}
+  }catch(e){banner("bad","Import failed — current log kept",String(e.message||e))}
 };
 function setPolicy(kind){
   if(kind==="default"){$("maxPerTx").value=1000;$("dailyLimit").value=2000;$("allowlist").value="alice, vendor-api";$("scopes").value="api-credits, bounty-payout";$("expiresAt").value="2027-01-31T00:00";$("velCount").value=3;$("velWindow").value=3600}

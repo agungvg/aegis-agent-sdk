@@ -94,6 +94,34 @@ deterministic. Recipient and scope matching is exact string match;
 normalizing addresses or scope names is the caller's job and is not
 claimed here.
 
+## Security and working guarantee
+
+Audited and hardened 1 January 2027 (30 unit tests, all passing;
+browser demo tested headless: guided 7-case flow, tamper/restore,
+export/import round-trip, XSS payloads in recipient and imported
+JSON, mobile 390px no horizontal scroll):
+
+- Fails closed. A malformed policy, request, or audit history is a
+  DENY with reasons, never an ALLOW and never a crash. A policy whose
+  allowlist is a bare string (`"alice"`) is rejected, so membership
+  can never degrade into a substring test (`"ali"` in `"alice"`).
+- Corrupt or future-dated ALLOW history cannot reset the budgets:
+  malformed history denies, and future-dated entries inside today
+  still count toward the daily cap.
+- `Guard` re-validates the policy and verifies the audit-log chain
+  on load; a tampered log is refused instead of being appended to.
+  `verify_audit_log` never crashes on malformed input.
+- Import is strictly validated (shape, decision values, hash format,
+  size caps) before anything is replaced; a bad import keeps the
+  current log. Amounts are positive integers with an upper bound;
+  state saves are atomic with fsync.
+- The web demo runs under a Content-Security-Policy with no network
+  access (`connect-src 'none'`), escapes every rendered value, and
+  keeps state in the page session only — export JSON to persist it.
+
+What is still not claimed: payment execution, key custody, and
+on-chain anchoring (see below).
+
 ## Parano1d integration point
 
 Honest status: nothing is on-chain yet. No wallet has been touched, no
