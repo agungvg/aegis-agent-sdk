@@ -1,5 +1,9 @@
 # Aegis
 
+<p align="center"><img src="assets/logo.png" alt="Aegis logo" width="128"></p>
+
+![Aegis cover](assets/cover.png)
+
 Policy guardrail SDK for agent payments.
 
 Live demo: https://agungvg.github.io/aegis-agent-sdk/
@@ -53,6 +57,8 @@ Tests:
 ```
 python3 -m unittest -v test_aegis
 ```
+
+Brand assets: `assets/logo.svg`, `assets/logo.png` (512x512), `assets/cover.svg`, `assets/cover.png` (1600x900).
 
 ## Architecture
 
